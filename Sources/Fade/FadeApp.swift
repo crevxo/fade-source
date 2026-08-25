@@ -4,6 +4,11 @@ import SwiftUI
 struct FadeApp: App {
     @State private var store = Store.shared
 
+    init() {
+        // Fires and forgets on a background task; never delays the app opening.
+        Updater.shared.checkOnce()
+    }
+
     var body: some Scene {
         MenuBarExtra {
             RootView(store: store)

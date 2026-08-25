@@ -3,6 +3,7 @@ import ServiceManagement
 
 struct RootView: View {
     @Bindable var store: Store
+    var updater = Updater.shared
     @State private var draft = ""
     @State private var contentHeight: CGFloat = 0
     @State private var draggingID: UUID?
@@ -18,6 +19,10 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let release = updater.available {
+                updateBanner(release)
+                Divider().opacity(0.5)
+            }
             composer
             Divider().opacity(0.5)
             list
@@ -30,6 +35,33 @@ struct RootView: View {
             // The user can change this in System Settings while we're closed.
             store.refreshLoginItemStatus()
         }
+    }
+
+    /// Sits above the composer, takes no action on its own, and is gone for the
+    /// rest of the launch once dismissed.
+    private func updateBanner(_ release: Updater.Release) -> some View {
+        HStack(spacing: 8) {
+            Text("A new version (v\(release.version)) is available.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            Button("Later") { updater.dismiss() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+
+            Button(updater.isInstalling ? "Updating…" : "Update") { updater.install() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.tint)
+                .disabled(updater.isInstalling)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 
     // MARK: - Composer
