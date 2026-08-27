@@ -3,9 +3,6 @@
 A menu bar to-do list for macOS. Finished tasks delete themselves after a
 delay you choose -- that's the whole point of it.
 
-Built as a replacement for TaskTab (a paid App Store app by FIPLAB), which
-has no auto-delete and can't be modified from the outside.
-
 ## Using it
 
 Click the menu bar icon. Type a task, hit Return. Click the circle to check
