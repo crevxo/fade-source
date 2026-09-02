@@ -8,6 +8,8 @@ final class Store {
     static let shared = Store()
 
     var items: [TodoItem] = []
+    private(set) var persistenceError: String?
+    private var persistenceBlocked = false
 
     /// Bumped on a timer so "vanishes in 3h" labels stay honest without a manual refresh.
     var now: Date = .now
@@ -192,8 +194,14 @@ final class Store {
             let stamp = Int(Date.now.timeIntervalSince1970)
             let kept = storeURL.deletingLastPathComponent()
                 .appendingPathComponent("tasks-damaged-\(stamp).json")
-            try? FileManager.default.moveItem(at: storeURL, to: kept)
-            NSLog("Fade: tasks.json unreadable (\(error)) — kept a copy at \(kept.path)")
+            do {
+                try FileManager.default.moveItem(at: storeURL, to: kept)
+                NSLog("Fade: tasks.json unreadable (\(error)) - kept a copy at \(kept.path)")
+            } catch {
+                persistenceBlocked = true
+                persistenceError = "Tasks couldn't be loaded safely. The original file was left untouched."
+                NSLog("Fade: tasks.json unreadable and could not be moved - \(error.localizedDescription)")
+            }
             items = []
             return
         }
@@ -209,8 +217,15 @@ final class Store {
     }
 
     private func save() {
-        guard let data = try? Self.encoder.encode(items) else { return }
-        try? data.write(to: storeURL, options: .atomic)
+        guard !persistenceBlocked else { return }
+        do {
+            let data = try Self.encoder.encode(items)
+            try data.write(to: storeURL, options: .atomic)
+            persistenceError = nil
+        } catch {
+            persistenceError = "Changes couldn't be saved. Check available disk space."
+            NSLog("Fade: could not save tasks - \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Login item

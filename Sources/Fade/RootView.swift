@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var contentHeight: CGFloat = 0
     @State private var draggingID: UUID?
     @State private var insertionGap: Int?
+    @State private var rowHeights: [UUID: CGFloat] = [:]
     @FocusState private var composerFocused: Bool
 
     /// A ScrollView has no natural height, and a menu bar window sizes itself to
@@ -21,6 +22,10 @@ struct RootView: View {
         VStack(spacing: 0) {
             if let release = updater.available {
                 updateBanner(release)
+                Divider().opacity(0.5)
+            }
+            if let message = updater.failureMessage ?? store.persistenceError {
+                failureBanner(message)
                 Divider().opacity(0.5)
             }
             composer
@@ -64,6 +69,22 @@ struct RootView: View {
         .padding(.vertical, 9)
     }
 
+    private func failureBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            if updater.failureMessage != nil {
+                Button("Dismiss") { updater.dismissFailure() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
     // MARK: - Composer
 
     private var composer: some View {
@@ -102,7 +123,8 @@ struct RootView: View {
                         item: item,
                         store: store,
                         isSource: draggingID == item.id,
-                        onDragChanged: { dragChanged(item, by: $0, rowHeight: $1, in: ordered) },
+                        onHeight: { rowHeights[item.id] = $0 },
+                        onDragChanged: { dragChanged(item, by: $0, in: ordered) },
                         onDragEnded: { dragEnded(item, in: ordered) }
                     )
                 }
@@ -142,7 +164,7 @@ struct RootView: View {
     /// Nothing in the list moves while you drag — only the line does. Gaps are
     /// numbered from above row 0 to below the last row, so dragging downward
     /// lands you *after* the row you're pointing at.
-    private func dragChanged(_ item: TodoItem, by dy: CGFloat, rowHeight: CGFloat, in ordered: [TodoItem]) {
+    private func dragChanged(_ item: TodoItem, by dy: CGFloat, in ordered: [TodoItem]) {
         draggingID = item.id
         guard let from = ordered.firstIndex(where: { $0.id == item.id }) else { return }
 
@@ -153,11 +175,26 @@ struct RootView: View {
         let band = ordered.indices.filter { ordered[$0].priority == item.priority }
         guard let first = band.first, let last = band.last else { return }
 
-        let steps = Int((dy / max(rowHeight, 12)).rounded())
-        let target = min(max(from + steps, first), last)
+        var target = from
+        var distance: CGFloat = 0
+        if dy > 0, from < last {
+            for index in (from + 1)...last {
+                distance += (height(at: index - 1, in: ordered) + height(at: index, in: ordered)) / 2
+                if dy >= distance { target = index }
+            }
+        } else if dy < 0, from > first {
+            for index in stride(from: from - 1, through: first, by: -1) {
+                distance += (height(at: index + 1, in: ordered) + height(at: index, in: ordered)) / 2
+                if -dy >= distance { target = index }
+            }
+        }
         let gap = target > from ? target + 1 : target
         // Hide the line where dropping would change nothing.
         insertionGap = (gap == from || gap == from + 1) ? nil : gap
+    }
+
+    private func height(at index: Int, in ordered: [TodoItem]) -> CGFloat {
+        max(rowHeights[ordered[index].id] ?? 26, 12)
     }
 
     private func dragEnded(_ item: TodoItem, in ordered: [TodoItem]) {
@@ -268,10 +305,10 @@ private struct TaskRow: View {
     let item: TodoItem
     let store: Store
     var isSource: Bool = false
-    var onDragChanged: (CGFloat, CGFloat) -> Void = { _, _ in }
+    var onHeight: (CGFloat) -> Void = { _ in }
+    var onDragChanged: (CGFloat) -> Void = { _ in }
     var onDragEnded: () -> Void = {}
     @State private var hovering = false
-    @State private var measuredHeight: CGFloat = 26
 
     var body: some View {
         if item.isComplete {
@@ -283,10 +320,10 @@ private struct TaskRow: View {
                 .opacity(isSource ? 0.45 : 1)
                 // Each row measures itself and hands its own height to the drag,
                 // so a two-line task can't skew the step size for every other row.
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 4)
-                        .onChanged { onDragChanged($0.translation.height, measuredHeight) }
+                        .onChanged { onDragChanged($0.translation.height) }
                         .onEnded { _ in onDragEnded() }
                 )
         }
