@@ -25,6 +25,10 @@ final class Store {
         didSet { UserDefaults.standard.set(showCountInMenuBar, forKey: Keys.showCount) }
     }
 
+    var animateCompletion: Bool = true {
+        didSet { UserDefaults.standard.set(animateCompletion, forKey: Keys.animateCompletion) }
+    }
+
     /// macOS owns this, not us — the user can flip it in System Settings at any
     /// time, so it's re-read rather than cached. `.requiresApproval` means they
     /// turned it off there and only they can turn it back on.
@@ -44,6 +48,7 @@ final class Store {
     private enum Keys {
         static let autoDelete = "autoDeleteInterval"
         static let showCount = "showCountInMenuBar"
+        static let animateCompletion = "animateCompletion"
     }
 
     /// High priority floats to the top. Within a level the list keeps its stored
@@ -69,6 +74,9 @@ final class Store {
         }
         if defaults.object(forKey: Keys.showCount) != nil {
             showCountInMenuBar = defaults.bool(forKey: Keys.showCount)
+        }
+        if defaults.object(forKey: Keys.animateCompletion) != nil {
+            animateCompletion = defaults.bool(forKey: Keys.animateCompletion)
         }
         load()
         prune()

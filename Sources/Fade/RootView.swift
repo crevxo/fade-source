@@ -255,6 +255,7 @@ struct RootView: View {
                 Divider()
 
                 Toggle("Show count in menu bar", isOn: $store.showCountInMenuBar)
+                Toggle("Animate completing tasks", isOn: $store.animateCompletion)
                 Toggle("Open at login", isOn: $store.launchAtLogin)
 
                 if store.loginItemNeedsApproval {
@@ -309,10 +310,21 @@ private struct TaskRow: View {
     var onDragChanged: (CGFloat) -> Void = { _ in }
     var onDragEnded: () -> Void = {}
     @State private var hovering = false
+    // Drive the checkbox/strikethrough visually ahead of the model so the
+    // sequence (strike, then fade, then actually move to Completed) can play
+    // out before `item.isComplete` — and the list re-sort — ever flips.
+    @State private var completing = false
+    @State private var fadingOut = false
+
+    private var showsComplete: Bool { item.isComplete || completing }
 
     var body: some View {
         if item.isComplete {
             row
+                .transition(.asymmetric(
+                    insertion: .move(edge: .top).combined(with: .opacity),
+                    removal: .opacity
+                ))
         } else {
             row
                 // The task itself holds still; it only dims so you can see which
@@ -331,21 +343,32 @@ private struct TaskRow: View {
 
     private var row: some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Button {
-                withAnimation(.snappy(duration: 0.18)) { store.toggle(item) }
-            } label: {
-                Image(systemName: item.isComplete ? "checkmark.circle.fill" : "circle")
+            Button(action: complete) {
+                Image(systemName: showsComplete ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 13))
-                    .foregroundStyle(item.isComplete ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(showsComplete ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
             }
             .buttonStyle(.plain)
 
             Text(item.title)
                 .font(.system(size: 13))
-                .strikethrough(item.isComplete, color: .secondary)
                 .foregroundStyle(titleStyle)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                // A real .strikethrough() just appears; this draws the line
+                // across instead. Its pace is set by the withAnimation that
+                // flips `completing`/`fadingOut` in complete() below, not by
+                // a blanket modifier here.
+                .overlay {
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(.secondary)
+                            .frame(height: 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                            .scaleEffect(x: showsComplete ? 1 : 0, y: 1, anchor: .leading)
+                    }
+                }
 
             Spacer(minLength: 4)
 
@@ -391,11 +414,37 @@ private struct TaskRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .opacity(fadingOut ? 0 : 1)
     }
 
     private var titleStyle: AnyShapeStyle {
-        if item.isComplete || item.priority == .low { return AnyShapeStyle(.secondary) }
+        if showsComplete || item.priority == .low { return AnyShapeStyle(.secondary) }
         return AnyShapeStyle(.primary)
+    }
+
+    /// Checking a task off: strike it through (slow enough to actually read
+    /// as "drawing a line"), hold, fade the whole row, and only then hand it
+    /// to the store — which is what actually moves it into Completed and
+    /// plays that section's own slide-down transition. Unchecking, and the
+    /// disabled setting, skip straight to the old instant toggle.
+    private func complete() {
+        guard !item.isComplete else {
+            withAnimation(.snappy(duration: 0.22)) { store.toggle(item) }
+            return
+        }
+        guard !completing else { return }
+        guard store.animateCompletion else {
+            withAnimation(.snappy(duration: 0.22)) { store.toggle(item) }
+            return
+        }
+
+        withAnimation(.easeInOut(duration: 0.6)) { completing = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            withAnimation(.easeOut(duration: 0.25)) { fadingOut = true }
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(.snappy(duration: 0.32)) { store.toggle(item) }
+        }
     }
 
     private var priorityMenu: some View {
