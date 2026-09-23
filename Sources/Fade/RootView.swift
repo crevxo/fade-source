@@ -35,6 +35,10 @@ struct RootView: View {
             footer
         }
         .frame(width: 320)
+        // The menu bar window is translucent by default, which washes the list
+        // out over bright wallpapers. A solid fill keeps text and the priority
+        // stripes the same on any background.
+        .background { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
         .onAppear {
             composerFocused = true
             // The user can change this in System Settings while we're closed.
