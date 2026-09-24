@@ -5,6 +5,9 @@ struct RootView: View {
     @Bindable var store: Store
     var updater = Updater.shared
     @State private var draft = ""
+    /// A time chosen for the task being typed. Cleared once the task is added.
+    @State private var pendingReminder: Date?
+    @State private var pickingReminder = false
     @State private var contentHeight: CGFloat = 0
     @State private var draggingID: UUID?
     @State private var insertionGap: Int?
@@ -101,14 +104,49 @@ struct RootView: View {
                 .font(.system(size: 13))
                 .focused($composerFocused)
                 .onSubmit(submit)
+            reminderButton
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
     }
 
+    /// Leave it alone and the task is an ordinary Fade task. Give it a time and
+    /// it also goes to Reminders, and from there to the iPhone.
+    private var reminderButton: some View {
+        Button { pickingReminder.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: pendingReminder == nil ? "bell" : "bell.fill")
+                    .font(.system(size: 11))
+                if let at = pendingReminder {
+                    Text(ReminderTime.short(at))
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(pendingReminder == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(pendingReminder == nil ? "Remind me" : "Change or remove the reminder")
+        .popover(isPresented: $pickingReminder, arrowEdge: .bottom) {
+            ReminderPicker(
+                current: pendingReminder,
+                access: store.reminderAccess,
+                onPick: { date in
+                    pendingReminder = date
+                    pickingReminder = false
+                    composerFocused = true
+                },
+                onOpenSettings: store.openReminderSettings
+            )
+        }
+    }
+
     private func submit() {
-        store.add(draft)
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        store.add(draft, remindAt: pendingReminder)
         draft = ""
+        pendingReminder = nil
     }
 
     // MARK: - List
@@ -319,6 +357,10 @@ private struct TaskRow: View {
     // out before `item.isComplete` — and the list re-sort — ever flips.
     @State private var completing = false
     @State private var fadingOut = false
+    /// Held here rather than on the bell, which only exists while hovering:
+    /// moving into the popover would otherwise take the bell, and the popover
+    /// with it, away.
+    @State private var pickingReminder = false
 
     private var showsComplete: Bool { item.isComplete || completing }
 
@@ -354,31 +396,51 @@ private struct TaskRow: View {
             }
             .buttonStyle(.plain)
 
-            Text(item.title)
-                .font(.system(size: 13))
-                .foregroundStyle(titleStyle)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                // A real .strikethrough() just appears; this draws the line
-                // across instead. Its pace is set by the withAnimation that
-                // flips `completing`/`fadingOut` in complete() below, not by
-                // a blanket modifier here.
-                .overlay {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(.secondary)
-                            .frame(height: 1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                            .scaleEffect(x: showsComplete ? 1 : 0, y: 1, anchor: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(titleStyle)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // A real .strikethrough() just appears; this draws the line
+                    // across instead. Its pace is set by the withAnimation that
+                    // flips `completing`/`fadingOut` in complete() below, not by
+                    // a blanket modifier here.
+                    .overlay {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(.secondary)
+                                .frame(height: 1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                                .scaleEffect(x: showsComplete ? 1 : 0, y: 1, anchor: .leading)
+                        }
                     }
+
+                if let at = item.remindAt, !item.isComplete {
+                    HStack(spacing: 3) {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 8))
+                        Text(ReminderTime.short(at, now: store.now))
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(at < store.now ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .help("Also in Reminders")
                 }
+            }
 
             Spacer(minLength: 4)
 
-            if hovering {
+            if hovering || pickingReminder {
                 HStack(spacing: 7) {
                     if !item.isComplete {
+                        Button { pickingReminder = true } label: {
+                            Image(systemName: item.remindAt == nil ? "bell" : "bell.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(item.remindAt == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+                        }
+                        .buttonStyle(.plain)
+                        .help(item.remindAt == nil ? "Remind me" : "Change or remove the reminder")
                         priorityMenu
                     }
                     Button {
@@ -418,6 +480,17 @@ private struct TaskRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .popover(isPresented: $pickingReminder, arrowEdge: .trailing) {
+            ReminderPicker(
+                current: item.remindAt,
+                access: store.reminderAccess,
+                onPick: { date in
+                    store.setReminder(item, at: date)
+                    pickingReminder = false
+                },
+                onOpenSettings: store.openReminderSettings
+            )
+        }
         .opacity(fadingOut ? 0 : 1)
     }
 

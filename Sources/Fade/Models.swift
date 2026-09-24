@@ -40,6 +40,15 @@ struct TodoItem: Identifiable, Codable, Hashable {
     var dateCreated: Date = .now
     var dateCompleted: Date? = nil
     var priority: Priority = .normal
+    /// When to be reminded. A task with a time is mirrored into the Fade list
+    /// in Reminders, which is how it reaches the iPhone; a task without one
+    /// never leaves Fade.
+    var remindAt: Date? = nil
+    /// The matching reminder, once one exists.
+    var reminderID: String? = nil
+    /// The same reminder by the identifier every device agrees on, kept as a
+    /// fallback in case `reminderID` changes after a full iCloud re-sync.
+    var reminderExternalID: String? = nil
 }
 
 // Declared in an extension so the memberwise initializer survives. Every field
@@ -54,6 +63,9 @@ extension TodoItem {
         dateCreated = try c.decodeIfPresent(Date.self, forKey: .dateCreated) ?? .now
         dateCompleted = try c.decodeIfPresent(Date.self, forKey: .dateCompleted)
         priority = try c.decodeIfPresent(Priority.self, forKey: .priority) ?? .normal
+        remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
+        reminderID = try c.decodeIfPresent(String.self, forKey: .reminderID)
+        reminderExternalID = try c.decodeIfPresent(String.self, forKey: .reminderExternalID)
     }
 }
 

@@ -24,5 +24,9 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Tasks you give a time are added to a Fade list in Reminders, so they reach your iPhone.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Tasks you give a time are added to a Fade list in Reminders, so they reach your iPhone.</string>
 </dict>
 </plist>
