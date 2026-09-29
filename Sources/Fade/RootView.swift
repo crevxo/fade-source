@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import AppKit
 
 struct RootView: View {
     @Bindable var store: Store
@@ -408,12 +409,19 @@ private struct TaskRow: View {
                     // a blanket modifier here.
                     .overlay {
                         GeometryReader { geo in
-                            Capsule()
-                                .fill(.secondary)
-                                .frame(height: 1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                                .scaleEffect(x: showsComplete ? 1 : 0, y: 1, anchor: .leading)
+                            // A wrapped title is 1 or 2 lines tall; one capsule
+                            // fixed to the block's vertical center only ever
+                            // struck the top line and left the second bare.
+                            // Draw one capsule per line instead.
+                            let lines = max(1, Int((geo.size.height / Self.lineHeight).rounded()))
+                            ForEach(0..<lines, id: \.self) { line in
+                                Capsule()
+                                    .fill(.secondary)
+                                    .frame(height: 1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .position(x: geo.size.width / 2, y: Self.lineHeight * (CGFloat(line) + 0.5))
+                                    .scaleEffect(x: showsComplete ? 1 : 0, y: 1, anchor: .leading)
+                            }
                         }
                     }
 
@@ -493,6 +501,13 @@ private struct TaskRow: View {
         }
         .opacity(fadingOut ? 0 : 1)
     }
+
+    /// The task title's own line height (13pt system font), so the strike can
+    /// tell how many lines it wrapped to and place one capsule per line.
+    private static let lineHeight: CGFloat = {
+        let font = NSFont.systemFont(ofSize: 13)
+        return font.ascender - font.descender + font.leading
+    }()
 
     private var titleStyle: AnyShapeStyle {
         if showsComplete || item.priority == .low { return AnyShapeStyle(.secondary) }
