@@ -8,8 +8,8 @@ INSET = int(S * 0.09)         # macOS icons float inside their canvas
 BOX = S - INSET * 2
 RADIUS = int(BOX * 0.2237)    # Apple's corner-radius ratio
 
-TOP = (99, 102, 241)          # indigo
-BOTTOM = (168, 85, 247)       # violet
+TOP = (52, 199, 89)           # green
+BOTTOM = (30, 150, 70)        # deeper green
 
 
 def rounded_mask(size, radius):

@@ -2,26 +2,17 @@ import SwiftUI
 
 @main
 struct FadeApp: App {
-    @State private var store = Store.shared
+    @NSApplicationDelegateAdaptor(StatusPanel.self) private var panel
 
     init() {
         // Fires and forgets on a background task; never delays the app opening.
         Updater.shared.checkOnce()
     }
 
+    // The menu bar icon and its panel live in StatusPanel. A stock
+    // MenuBarExtra window can't show real Liquid Glass: macOS paints its own
+    // flat material underneath whatever the app draws.
     var body: some Scene {
-        MenuBarExtra {
-            RootView(store: store)
-        } label: {
-            if store.showCountInMenuBar && store.activeCount > 0 {
-                HStack(spacing: 3) {
-                    Image(systemName: "checkmark.circle")
-                    Text("\(store.activeCount)")
-                }
-            } else {
-                Image(systemName: "checkmark.circle")
-            }
-        }
-        .menuBarExtraStyle(.window)
+        Settings { EmptyView() }
     }
 }

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import ServiceManagement
-import AppKit
 
 @MainActor
 @Observable
@@ -14,14 +13,6 @@ final class Store {
 
     /// Bumped on a timer so "vanishes in 3h" labels stay honest without a manual refresh.
     var now: Date = .now
-
-    @ObservationIgnored private let reminders = ReminderSync()
-    /// Whether Fade may write to Reminders. Only asked the first time a task is
-    /// given a time.
-    private(set) var reminderAccess: ReminderSync.Access = .notAsked
-    /// Bumped on every write to Reminders. A read that started before the latest
-    /// write is thrown away, so a stale copy can never undo what was just done.
-    @ObservationIgnored private var writeGeneration = 0
 
     var autoDelete: AutoDeleteInterval = .oneDay {
         didSet {
@@ -90,57 +81,35 @@ final class Store {
         load()
         prune()
         startClock()
-        reminderAccess = reminders.access
-        reminders.onChange = { [weak self] in self?.pullFromReminders() }
-        // Catch up on anything done on the iPhone while Fade was closed.
-        pullFromReminders()
     }
 
     // MARK: - Editing
 
-    func add(_ title: String, remindAt: Date? = nil) {
+    func add(_ title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let item = TodoItem(title: trimmed, remindAt: remindAt)
-        items.insert(item, at: 0)
+        items.insert(TodoItem(title: trimmed), at: 0)
         save()
-        mirror(item.id)
     }
 
     func toggle(_ item: TodoItem) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[index].isComplete.toggle()
         items[index].dateCompleted = items[index].isComplete ? .now : nil
+        items[index].dateModified = .now
         save()
-        mirror(item.id)
     }
 
     func delete(_ item: TodoItem) {
-        let gone = items.filter { $0.id == item.id }
         items.removeAll { $0.id == item.id }
         save()
-        forget(gone)
     }
 
     func setPriority(_ item: TodoItem, to priority: Priority) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[index].priority = priority
+        items[index].dateModified = .now
         save()
-        mirror(item.id)
-    }
-
-    /// Gives a task a time, moves it, or (with nil) takes it back out of Reminders.
-    func setReminder(_ item: TodoItem, at date: Date?) {
-        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[index].remindAt = date
-        if date == nil, let id = items[index].reminderID {
-            items[index].reminderID = nil
-            items[index].reminderExternalID = nil
-            writeGeneration += 1
-            reminders.remove(id)
-        }
-        save()
-        mirror(item.id)
     }
 
     /// Lifts a task out of the list and drops it back in at `index`. Priority
@@ -156,10 +125,8 @@ final class Store {
     }
 
     func clearCompleted() {
-        let gone = items.filter(\.isComplete)
         items.removeAll { $0.isComplete }
         save()
-        forget(gone)
     }
 
     // MARK: - Auto-delete
@@ -175,19 +142,14 @@ final class Store {
     private func prune() {
         guard let lifespan = autoDelete.seconds else { return }
         let cutoff = Date.now.addingTimeInterval(-lifespan)
-        let expired: (TodoItem) -> Bool = { item in
+        let before = items.count
+        items.removeAll { item in
             guard item.isComplete else { return false }
             // load() stamps any completed task that arrived without one.
             guard let completedAt = item.dateCompleted else { return false }
             return completedAt <= cutoff
         }
-        let gone = items.filter(expired)
-        guard !gone.isEmpty else { return }
-        items.removeAll(where: expired)
-        save()
-        // A task that fades out of Fade is deleted from Reminders on the same
-        // schedule, so the iPhone clears it at the same moment.
-        forget(gone)
+        if items.count != before { save() }
     }
 
     private func startClock() {
@@ -198,73 +160,11 @@ final class Store {
                 // With nothing counting down there is no label to refresh and
                 // nothing for prune to find, so skip the tick entirely rather
                 // than redrawing every row twice a minute for no reason.
-                let countingDown = self.autoDelete.seconds != nil && self.items.contains(where: \.isComplete)
-                // A reminder time turns orange once it passes, so it needs the
-                // clock too.
-                let timed = self.items.contains { !$0.isComplete && $0.remindAt != nil }
-                guard countingDown || timed else { continue }
+                guard self.autoDelete.seconds != nil,
+                      self.items.contains(where: \.isComplete) else { continue }
                 self.now = .now
                 self.prune()
             }
-        }
-    }
-
-    // MARK: - Reminders
-
-    /// Writes one task to Reminders if it has a time, or already has a reminder.
-    /// Everything else stays inside Fade.
-    private func mirror(_ id: UUID) {
-        guard let item = items.first(where: { $0.id == id }),
-              item.remindAt != nil || item.reminderID != nil else { return }
-        Task {
-            let allowed = await reminders.requestAccess()
-            reminderAccess = reminders.access
-            guard allowed, let index = items.firstIndex(where: { $0.id == id }) else { return }
-            writeGeneration += 1
-            guard let linked = reminders.push(items[index]) else { return }
-            if items[index].reminderID != linked.id || items[index].reminderExternalID != linked.externalID {
-                items[index].reminderID = linked.id
-                items[index].reminderExternalID = linked.externalID
-                save()
-            }
-        }
-    }
-
-    /// Deletes the reminders behind tasks that just left Fade.
-    private func forget(_ gone: [TodoItem]) {
-        let ids = gone.compactMap(\.reminderID)
-        guard !ids.isEmpty else { return }
-        writeGeneration += 1
-        ids.forEach(reminders.remove)
-    }
-
-    /// Reads the Fade list and folds in whatever changed there: a task checked
-    /// off, renamed, moved or deleted on the iPhone.
-    /// Never asks for access; without it this reads nothing and changes nothing.
-    private func pullFromReminders() {
-        let started = writeGeneration
-        Task {
-            guard let snapshot = await reminders.fetchAll() else { return }
-            reminderAccess = reminders.access
-            // Something was written while this was reading; its own change
-            // notification will bring a fresher read.
-            guard started == writeGeneration else { return }
-            let merged = ReminderReconciler.reconcile(items, remote: snapshot.reminders, listExists: snapshot.listExists)
-            if merged != items {
-                items = merged
-                save()
-            }
-            // Tasks timed while Reminders was unreachable go out now.
-            for item in items where item.remindAt != nil && item.reminderID == nil {
-                mirror(item.id)
-            }
-        }
-    }
-
-    /// Where the user turns Reminders access back on after saying no.
-    func openReminderSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders") {
-            NSWorkspace.shared.open(url)
         }
     }
 
