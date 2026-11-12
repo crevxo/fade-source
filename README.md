@@ -51,19 +51,8 @@ a real Developer ID certificate.
 |---|---|
 | Your tasks | `~/Library/Application Support/Fade/tasks.json` |
 | Settings | macOS preferences, `com.santiagohernandez.fade` |
-| Backups from the TaskTab import | `~/Fade/backups/` |
 
 Tasks are plain JSON -- readable and editable by hand if you ever need to.
-
-## The TaskTab import
-
-`import_from_tasktab.py` was a one-time migration. It reads TaskTab's saved
-list and writes Fade's. It only ever *reads* TaskTab; nothing there was
-changed, and the original was backed up first.
-
-Completed tasks that came over got their countdown started at import time
-rather than their original edit date -- otherwise the 24-hour rule would have
-deleted them the moment the app first opened.
 
 ## How the auto-delete works
 

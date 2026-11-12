@@ -92,7 +92,6 @@ def build_master():
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     master = build_master()
-    master.save(os.path.join(here, "icon-preview.png"))
 
     iconset = os.path.join(here, "Fade.iconset")
     shutil.rmtree(iconset, ignore_errors=True)
